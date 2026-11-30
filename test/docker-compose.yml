@@ -1,0 +1,53 @@
+services:
+  camera:
+    build:
+      context: ..
+      dockerfile: test/Dockerfile.ptz
+    command: python test/mock_camera.py
+    ports:
+      - "127.0.0.1:18080:8080"
+  ptz:
+    build:
+      context: ..
+      dockerfile: test/Dockerfile.ptz
+    command: python ptz_server.py --config test/config.docker.json
+    depends_on:
+      - camera
+    ports:
+      - "127.0.0.1:18767:8767"
+    volumes:
+      - ptz-state:/app/state
+  klipper:
+    build:
+      context: ..
+      dockerfile: test/Dockerfile.klipper
+    command: python /opt/klipper/klippy/klippy.py /app/test/printer.cfg -l /tmp/klippy.log -a /tmp/klippy.sock
+    volumes:
+      - .:/app/test:ro
+    profiles: ["klipper"]
+  crowsnest:
+    build:
+      context: ..
+      dockerfile: test/Dockerfile.crowsnest
+    command: python -m crowsnest -c /app/test/crowsnest.conf -l /tmp/crowsnest.log
+    devices:
+      - "${TEST_CAMERA_DEVICE:-/dev/video0}:/dev/video0"
+    ports:
+      - "127.0.0.1:18081:8080"
+    volumes:
+      - .:/app/test:ro
+    profiles: ["crowsnest"]
+  ptz-crowsnest:
+    build:
+      context: ..
+      dockerfile: test/Dockerfile.ptz
+    command: python ptz_server.py --config test/config.crowsnest.json
+    depends_on:
+      - crowsnest
+    ports:
+      - "127.0.0.1:18768:8767"
+    volumes:
+      - ptz-state:/app/state
+    profiles: ["crowsnest"]
+volumes:
+  ptz-state:

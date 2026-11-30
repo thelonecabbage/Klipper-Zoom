@@ -1,0 +1,7 @@
+private/
+state/
+config.local.json
+.venv/
+.git/
+__pycache__/
+*.pyc

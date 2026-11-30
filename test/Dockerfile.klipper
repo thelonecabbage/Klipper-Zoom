@@ -1,0 +1,4 @@
+FROM python:3.11-bookworm
+RUN apt-get update && apt-get install -y --no-install-recommends git build-essential && rm -rf /var/lib/apt/lists/*
+RUN git clone --depth 1 https://github.com/Klipper3d/klipper.git /opt/klipper && pip install --no-cache-dir -r /opt/klipper/scripts/klippy-requirements.txt
+WORKDIR /app

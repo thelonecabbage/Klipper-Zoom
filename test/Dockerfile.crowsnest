@@ -1,0 +1,5 @@
+FROM python:3.11-bookworm
+RUN apt-get update && apt-get install -y --no-install-recommends git ustreamer v4l-utils && rm -rf /var/lib/apt/lists/*
+RUN git clone --depth 1 --branch v5 https://github.com/mainsail-crew/crowsnest.git /opt/crowsnest
+ENV PYTHONPATH=/opt/crowsnest
+WORKDIR /app

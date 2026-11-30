@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Digital PTZ</title>
+  <style>
+    :root { color-scheme: dark; font-family: system-ui, sans-serif; background: #10141b; color: #eef3fa; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100dvh; }
+    header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px; }
+    h1 { font-size: 1.15rem; margin: 0; font-weight: 650; }
+    header p { margin: 3px 0 0; color: #aeb8c5; font-size: .86rem; }
+    a { color: #9fcbff; }
+    .status { display: flex; align-items: center; gap: 7px; color: #c9d3df; font-size: .85rem; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: #e6b750; }
+    .dot.live { background: #47c987; }
+    .dot.error { background: #ff6969; }
+    main { padding: 0 14px 18px; }
+    .viewport { position: relative; width: min(100%, calc((100dvh - 185px) * 16 / 9)); aspect-ratio: 16 / 9; margin: 0 auto; overflow: hidden; border: 1px solid #384454; border-radius: 12px; background: #050607; touch-action: none; cursor: grab; }
+    .viewport.dragging { cursor: grabbing; }
+    .viewport img { width: 100%; height: 100%; display: block; object-fit: fill; user-select: none; pointer-events: none; }
+    .hint { position: absolute; bottom: 12px; left: 12px; padding: 6px 9px; border-radius: 6px; background: #091018cc; color: #e5edf5; font-size: .75rem; pointer-events: none; }
+    .toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; margin: 13px auto 0; max-width: 1100px; }
+    button, select, input { appearance: none; border: 1px solid #4a5b6d; background: #202b38; color: #f3f7fc; border-radius: 8px; padding: 9px 13px; font: inherit; min-height: 40px; }
+    button, select { cursor: pointer; }
+    button:hover, select:hover { background: #2c3b4c; }
+    button:focus-visible, select:focus-visible, input:focus-visible, .viewport:focus-visible { outline: 2px solid #86bfff; outline-offset: 2px; }
+    input { width: 130px; }
+    input::placeholder { color: #aeb8c5; }
+    .primary { background: #1d5e9d; border-color: #3985c9; }
+    .primary:hover { background: #2672ba; }
+    .zoom { min-width: 56px; text-align: center; color: #cbd7e3; font-variant-numeric: tabular-nums; }
+    .spacer { width: 10px; }
+    .note { max-width: 1100px; margin: 12px auto 0; color: #aeb8c5; font-size: .78rem; text-align: center; }
+    @media (max-width: 680px) {
+      header { padding: 11px 13px; }
+      main { padding: 0 7px 15px; }
+      .viewport { width: 100%; }
+      .toolbar { gap: 6px; }
+      button, select, input { padding: 8px 10px; }
+      .hint { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div><h1 id="camera-title">Digital PTZ</h1><p>Drag to pan · scroll or pinch to zoom · no printer motion</p></div>
+    <div class="status"><span id="dot" class="dot"></span><span id="status">Connecting</span> <a id="mainsail" hidden target="_blank" rel="noopener">Mainsail</a></div>
+  </header>
+  <main>
+    <div id="viewport" class="viewport" tabindex="0" aria-label="Camera video. Drag to pan, scroll to zoom, arrow keys to pan, plus and minus to zoom.">
+      <img id="stream" alt="Live camera view" draggable="false">
+      <span class="hint">Drag to pan · scroll to zoom</span>
+    </div>
+    <div class="toolbar" aria-label="Camera view controls">
+      <select id="camera-select" aria-label="Camera" hidden></select>
+      <button id="full" class="primary" type="button">Full view</button>
+      <span id="preset-buttons"></span>
+      <span class="spacer"></span>
+      <button id="minus" type="button" aria-label="Zoom out">−</button>
+      <span id="zoom" class="zoom">1.0×</span>
+      <button id="plus" type="button" aria-label="Zoom in">+</button>
+      <span class="spacer"></span>
+      <input id="view-name" type="text" maxlength="40" placeholder="View name" aria-label="View name">
+      <button id="save" type="button">Save view</button>
+      <select id="saved" aria-label="Custom views"><option value="">Custom views</option></select>
+      <button id="delete" type="button" title="Delete selected saved view">Delete</button>
+      <button id="reconnect" type="button">Reconnect</button>
+    </div>
+    <p class="note">This page shows and controls the shared cropped stream. Custom view names stay in this browser.</p>
+  </main>
+  <script>
+    (() => {
+      const base = location.pathname.match(/^\/c\/[a-z][a-z0-9_-]*\//)?.[0] || '/';
+      const streamUrl = `${base}mainsail/stream`;
+      let storageKey = 'digital-ptz-presets-v1';
+      const apiView = `${base}api/view`;
+      const viewport = document.getElementById('viewport');
+      const stream = document.getElementById('stream');
+      const dot = document.getElementById('dot');
+      const status = document.getElementById('status');
+      const zoomLabel = document.getElementById('zoom');
+      const saved = document.getElementById('saved');
+      const viewName = document.getElementById('view-name');
+      const pointers = new Map();
+      let zoom = 1, panX = 0, panY = 0, dragLast = null, pinchLast = null;
+      let sharedViewReady = false, publishTimer = null;
+
+      function clamp(value, low, high) { return Math.min(high, Math.max(low, value)); }
+      function bounds() {
+        return { x: (zoom - 1) * viewport.clientWidth / 2, y: (zoom - 1) * viewport.clientHeight / 2 };
+      }
+      function render() {
+        const limit = bounds();
+        panX = clamp(panX, -limit.x, limit.x);
+        panY = clamp(panY, -limit.y, limit.y);
+        zoomLabel.textContent = `${zoom.toFixed(1)}×`;
+        if (sharedViewReady) {
+          clearTimeout(publishTimer);
+          publishTimer = setTimeout(() => {
+            fetch(apiView, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(currentView())
+            }).then(response => {
+              if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            }).catch(() => setStatus('Shared feed unavailable', 'error'));
+          }, 120);
+        }
+      }
+      function setZoom(next, clientX, clientY) {
+        next = clamp(next, 1, 6);
+        const rect = viewport.getBoundingClientRect();
+        const x = clientX - rect.left - rect.width / 2;
+        const y = clientY - rect.top - rect.height / 2;
+        const ratio = next / zoom;
+        panX = x - ratio * (x - panX);
+        panY = y - ratio * (y - panY);
+        zoom = next;
+        render();
+      }
+      function zoomCenter(factor) {
+        const rect = viewport.getBoundingClientRect();
+        setZoom(zoom * factor, rect.left + rect.width / 2, rect.top + rect.height / 2);
+      }
+      function setView(scale, centerX, centerY) {
+        zoom = clamp(scale, 1, 6);
+        panX = (0.5 - centerX) * zoom * viewport.clientWidth;
+        panY = (0.5 - centerY) * zoom * viewport.clientHeight;
+        render();
+      }
+      function currentView() {
+        return { zoom, x: 0.5 - panX / (zoom * viewport.clientWidth), y: 0.5 - panY / (zoom * viewport.clientHeight) };
+      }
+      function setStatus(value, kind) {
+        status.textContent = value;
+        dot.className = `dot ${kind}`;
+      }
+      function reconnect() {
+        setStatus('Connecting', '');
+        stream.src = `${streamUrl}?t=${Date.now()}`;
+      }
+      stream.addEventListener('load', () => setStatus('Live', 'live'));
+      stream.addEventListener('error', () => setStatus('Stream unavailable', 'error'));
+      document.getElementById('reconnect').addEventListener('click', reconnect);
+
+      viewport.addEventListener('wheel', event => {
+        event.preventDefault();
+        setZoom(zoom * Math.exp(-event.deltaY * 0.0015), event.clientX, event.clientY);
+      }, { passive: false });
+      viewport.addEventListener('pointerdown', event => {
+        event.preventDefault();
+        viewport.setPointerCapture(event.pointerId);
+        pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+        if (pointers.size === 1) dragLast = { x: event.clientX, y: event.clientY };
+        if (pointers.size === 2) { dragLast = null; pinchLast = null; }
+        viewport.classList.add('dragging');
+      });
+      viewport.addEventListener('pointermove', event => {
+        if (!pointers.has(event.pointerId)) return;
+        pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+        if (pointers.size === 1 && dragLast) {
+          panX += event.clientX - dragLast.x;
+          panY += event.clientY - dragLast.y;
+          dragLast = { x: event.clientX, y: event.clientY };
+          render();
+        } else if (pointers.size === 2) {
+          const [a, b] = [...pointers.values()];
+          const now = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, distance: Math.hypot(a.x - b.x, a.y - b.y) };
+          if (pinchLast && pinchLast.distance > 0) {
+            panX += now.x - pinchLast.x;
+            panY += now.y - pinchLast.y;
+            setZoom(zoom * now.distance / pinchLast.distance, now.x, now.y);
+          }
+          pinchLast = now;
+        }
+      });
+      function release(event) {
+        pointers.delete(event.pointerId);
+        pinchLast = null;
+        dragLast = pointers.size === 1 ? [...pointers.values()][0] : null;
+        if (!pointers.size) viewport.classList.remove('dragging');
+      }
+      viewport.addEventListener('pointerup', release);
+      viewport.addEventListener('pointercancel', release);
+      viewport.addEventListener('lostpointercapture', release);
+      window.addEventListener('resize', render);
+
+      document.getElementById('full').addEventListener('click', () => setView(1, 0.5, 0.5));
+      document.getElementById('minus').addEventListener('click', () => zoomCenter(1 / 1.25));
+      document.getElementById('plus').addEventListener('click', () => zoomCenter(1.25));
+      viewport.addEventListener('keydown', event => {
+        const step = event.shiftKey ? 80 : 30;
+        if (event.key === 'ArrowLeft') panX += step;
+        else if (event.key === 'ArrowRight') panX -= step;
+        else if (event.key === 'ArrowUp') panY += step;
+        else if (event.key === 'ArrowDown') panY -= step;
+        else if (event.key === '+' || event.key === '=') zoomCenter(1.25);
+        else if (event.key === '-') zoomCenter(1 / 1.25);
+        else if (event.key === 'Home') setView(1, 0.5, 0.5);
+        else return;
+        event.preventDefault();
+        render();
+      });
+
+      function readPresets() {
+        try {
+          const value = JSON.parse(localStorage.getItem(storageKey) || '{}');
+          return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+        } catch { return {}; }
+      }
+      function refreshPresets(selected = '') {
+        const presets = readPresets();
+        saved.replaceChildren(new Option('Custom views', ''));
+        for (const name of Object.keys(presets).sort()) saved.add(new Option(name, name));
+        saved.value = selected;
+      }
+      function saveView() {
+        const name = viewName.value.trim();
+        if (!name) { viewName.focus(); return; }
+        const presets = readPresets();
+        presets[name.slice(0, 40)] = currentView();
+        localStorage.setItem(storageKey, JSON.stringify(presets));
+        refreshPresets(name.slice(0, 40));
+        viewName.value = '';
+      }
+      document.getElementById('save').addEventListener('click', saveView);
+      viewName.addEventListener('keydown', event => { if (event.key === 'Enter') saveView(); });
+      saved.addEventListener('change', () => {
+        const view = readPresets()[saved.value];
+        if (view && Number.isFinite(view.zoom) && Number.isFinite(view.x) && Number.isFinite(view.y)) setView(view.zoom, view.x, view.y);
+      });
+      document.getElementById('delete').addEventListener('click', () => {
+        if (!saved.value) return;
+        const presets = readPresets();
+        delete presets[saved.value];
+        localStorage.setItem(storageKey, JSON.stringify(presets));
+        refreshPresets();
+      });
+      refreshPresets();
+      fetch(`${base}api/config`).then(response => response.json()).then(config => {
+        document.getElementById('camera-title').textContent = `${config.name} · digital PTZ`;
+        document.title = `${config.name} PTZ`;
+        stream.alt = `Live view of ${config.name}`;
+        storageKey += `-${config.id}`;
+        const mainsail = document.getElementById('mainsail');
+        if (config.mainsail_url) { mainsail.href = config.mainsail_url; mainsail.hidden = false; }
+        const selector = document.getElementById('camera-select');
+        if (config.cameras.length > 1) {
+          for (const camera of config.cameras) selector.add(new Option(camera.name, camera.id));
+          selector.value = config.id;
+          selector.hidden = false;
+          selector.addEventListener('change', () => { location.href = `/c/${selector.value}/`; });
+        }
+        const buttons = document.getElementById('preset-buttons');
+        for (const [name, view] of Object.entries(config.presets)) {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.textContent = name;
+          button.addEventListener('click', () => setView(view.zoom, view.x, view.y));
+          buttons.append(button);
+        }
+        refreshPresets();
+        return fetch(apiView);
+      }).then(response => response.json()).then(view => {
+        setView(view.zoom, view.x, view.y);
+        sharedViewReady = true;
+        reconnect();
+      }).catch(() => setStatus('Configuration unavailable', 'error'));
+    })();
+  </script>
+</body>
+</html>

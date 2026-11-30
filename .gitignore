@@ -1,0 +1,7 @@
+config.local.json
+private/
+state/
+.venv/
+__pycache__/
+*.pyc
+moonraker-update.conf

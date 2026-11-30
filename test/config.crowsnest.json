@@ -1,0 +1,8 @@
+{
+  "bind": "0.0.0.0",
+  "port": 8767,
+  "state_dir": "/app/state",
+  "cameras": [
+    {"id": "crowsnest", "name": "Crowsnest test", "source_url": "http://crowsnest:8080/?action=stream", "output_size": [640, 360]}
+  ]
+}
