@@ -72,6 +72,11 @@
   </main>
   <script>
     (() => {
+      /**
+       * The portal can be opened at the default route or /c/<id>/.
+       * All API and feed requests stay on that camera's route. The displayed
+       * image is the same server-side crop that Klipper webcam clients receive.
+       */
       const base = location.pathname.match(/^\/c\/[a-z][a-z0-9_-]*\//)?.[0] || '/';
       const streamUrl = `${base}mainsail/stream`;
       let storageKey = 'digital-ptz-presets-v1';
@@ -91,6 +96,7 @@
       function bounds() {
         return { x: (zoom - 1) * viewport.clientWidth / 2, y: (zoom - 1) * viewport.clientHeight / 2 };
       }
+      /** Clamp visual pan and debounce publication of the shared camera crop. */
       function render() {
         const limit = bounds();
         panX = clamp(panX, -limit.x, limit.x);
@@ -109,6 +115,7 @@
           }, 120);
         }
       }
+      /** Zoom around the pointer so the point under it stays in place. */
       function setZoom(next, clientX, clientY) {
         next = clamp(next, 1, 6);
         const rect = viewport.getBoundingClientRect();
@@ -124,12 +131,14 @@
         const rect = viewport.getBoundingClientRect();
         setZoom(zoom * factor, rect.left + rect.width / 2, rect.top + rect.height / 2);
       }
+      /** Convert a normalized server view into the portal's pixel pan offsets. */
       function setView(scale, centerX, centerY) {
         zoom = clamp(scale, 1, 6);
         panX = (0.5 - centerX) * zoom * viewport.clientWidth;
         panY = (0.5 - centerY) * zoom * viewport.clientHeight;
         render();
       }
+      /** Convert portal pan offsets back to the server's normalized crop center. */
       function currentView() {
         return { zoom, x: 0.5 - panX / (zoom * viewport.clientWidth), y: 0.5 - panY / (zoom * viewport.clientHeight) };
       }
@@ -145,6 +154,7 @@
       stream.addEventListener('error', () => setStatus('Stream unavailable', 'error'));
       document.getElementById('reconnect').addEventListener('click', reconnect);
 
+      /** Wheel and pointer controls support zoom, drag, and two-finger pinch/pan. */
       viewport.addEventListener('wheel', event => {
         event.preventDefault();
         setZoom(zoom * Math.exp(-event.deltaY * 0.0015), event.clientX, event.clientY);
@@ -187,6 +197,7 @@
       viewport.addEventListener('lostpointercapture', release);
       window.addEventListener('resize', render);
 
+      /** Buttons and keyboard controls all update the same shared crop. */
       document.getElementById('full').addEventListener('click', () => setView(1, 0.5, 0.5));
       document.getElementById('minus').addEventListener('click', () => zoomCenter(1 / 1.25));
       document.getElementById('plus').addEventListener('click', () => zoomCenter(1.25));
@@ -204,6 +215,7 @@
         render();
       });
 
+      /** Named custom views live only in this browser, scoped to camera ID. */
       function readPresets() {
         try {
           const value = JSON.parse(localStorage.getItem(storageKey) || '{}');
@@ -238,6 +250,7 @@
         localStorage.setItem(storageKey, JSON.stringify(presets));
         refreshPresets();
       });
+      /** Load public camera metadata, then the current shared view and feed. */
       refreshPresets();
       fetch(`${base}api/config`).then(response => response.json()).then(config => {
         document.getElementById('camera-title').textContent = `${config.name} · digital PTZ`;

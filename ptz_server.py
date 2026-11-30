@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Serve configurable cameras with one upstream connection per cropped feed."""
+"""Serve digital PTZ views and shared MJPEG feeds for configured cameras.
+
+Each camera owns one capture thread and one latest cropped JPEG frame. Browser
+controls update that camera's normalized crop; stream and snapshot clients read
+the same frame without opening additional upstream camera connections.
+"""
 
 from __future__ import annotations
 
@@ -26,6 +31,12 @@ CAMERA_ID = re.compile(r"^[a-z][a-z0-9_-]*$")
 
 
 def load_config(path: Path) -> dict:
+    """Validate camera settings and resolve the writable state directory.
+
+The first camera is the default for routes without a ``/c/<id>/`` prefix.
+IDs also form URL segments and persisted state filenames, so they are limited
+to unique lowercase names.
+"""
     config = json.loads(path.read_text())
     if not isinstance(config, dict):
         raise ValueError("config must be an object")
@@ -66,6 +77,11 @@ def load_config(path: Path) -> dict:
 
 
 def normalized_view(value: object) -> dict[str, float]:
+    """Return a finite crop with zoom 1..6 and its center inside the source.
+
+``x`` and ``y`` are fractions of the source frame. At larger zoom levels the
+center can move closer to an edge while keeping the crop inside the image.
+"""
     if not isinstance(value, dict):
         raise ValueError("view must be an object")
     result = {}
@@ -84,6 +100,7 @@ def normalized_view(value: object) -> dict[str, float]:
 
 
 def crop_frame(source: bytes, view: dict[str, float], output_size: tuple[int, int]) -> bytes:
+    """Crop a source JPEG around the normalized center and encode a fixed-size JPEG."""
     with Image.open(io.BytesIO(source)) as image:
         image = image.convert("RGB")
         width, height = image.size
@@ -103,7 +120,10 @@ def crop_frame(source: bytes, view: dict[str, float], output_size: tuple[int, in
 
 
 class CameraState:
+    """Keep one camera's shared view, latest frame, and stream-client counters."""
+
     def __init__(self, config: dict, state_path: Path):
+        """Load a persisted view when valid, otherwise use the configured default."""
         self.config = config
         self.state_path = state_path
         self.condition = threading.Condition()
@@ -119,6 +139,7 @@ class CameraState:
             pass
 
     def set_view(self, value: object) -> dict[str, float]:
+        """Publish a bounded view to readers and atomically persist it on disk."""
         view = normalized_view(value)
         with self.condition:
             self.view = view
@@ -129,6 +150,11 @@ class CameraState:
         return view
 
     def capture_loop(self) -> None:
+        """Read MJPEG frames from one upstream connection, reconnecting on errors.
+
+Only this thread performs the expensive crop. All HTTP clients consume its
+latest result, so opening another viewer does not multiply 4K source traffic.
+"""
         while True:
             try:
                 with urllib.request.urlopen(self.config["source_url"], timeout=10) as response:
@@ -170,6 +196,8 @@ class CameraState:
 
 
 class Handler(BaseHTTPRequestHandler):
+    """Expose the portal, view API, health data, snapshot, and MJPEG stream."""
+
     server: "PTZServer"
 
     def log_message(self, format_string: str, *args: object) -> None:
@@ -190,6 +218,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_data(code, "application/json", json.dumps(value).encode())
 
     def camera_route(self) -> tuple[CameraState | None, str]:
+        """Resolve a camera-prefixed route or fall back to the first camera."""
         path = urlsplit(self.path).path
         if path.startswith("/c/"):
             parts = path.split("/", 3)
@@ -199,6 +228,10 @@ class Handler(BaseHTTPRequestHandler):
         return self.server.cameras[self.server.default_id], path
 
     def do_GET(self) -> None:
+        """Serve the portal and the latest shared camera data.
+
+The legacy unprefixed paths remain aliases for the first configured camera.
+"""
         camera, path = self.camera_route()
         if camera is None:
             self.send_data(404, "text/plain", b"Camera not found")
@@ -243,6 +276,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_data(404, "text/plain", b"Not found")
 
     def do_POST(self) -> None:
+        """Persist view changes, rejecting browser origins that differ from Host."""
         camera, path = self.camera_route()
         if camera is None or path != "/api/view":
             self.send_data(404, "text/plain", b"Not found")
@@ -263,6 +297,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_json(200, view)
 
     def send_stream(self) -> None:
+        """Send new shared JPEG frames as multipart MJPEG until the feed goes stale."""
         camera, _ = self.camera_route()
         self.send_response(200)
         self.send_header("Content-Type", f"multipart/x-mixed-replace; boundary={BOUNDARY.decode()}")
@@ -299,6 +334,8 @@ class Handler(BaseHTTPRequestHandler):
 
 
 class PTZServer(ThreadingHTTPServer):
+    """Hold camera routing and portal metadata shared by request threads."""
+
     daemon_threads = True
     allow_reuse_address = True
 
@@ -311,6 +348,7 @@ class PTZServer(ThreadingHTTPServer):
 
 
 def main() -> None:
+    """Load configuration, start one capture thread per camera, and serve HTTP."""
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", type=Path, default=Path(os.environ.get("PTZ_CONFIG", ROOT / "config.local.json")))
     parser.add_argument("--port", type=int, help="override configured port")
