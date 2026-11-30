@@ -1,0 +1,9 @@
+FROM python:3.11-bookworm
+RUN apt-get update && apt-get install -y --no-install-recommends chromium chromium-driver && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY requirements.txt ./
+RUN pip wheel --wheel-dir /wheels -r requirements.txt && pip install --no-cache-dir selenium -r requirements.txt
+COPY ptz_server.py index.html install.sh config.example.json ./
+COPY test/ ./test/
+ENV PIP_NO_INDEX=1 PIP_FIND_LINKS=/wheels
+CMD ["python", "-m", "unittest", "discover", "-s", "test", "-p", "test_*.py", "-v"]

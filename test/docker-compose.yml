@@ -17,6 +17,14 @@ services:
       - "127.0.0.1:18767:8767"
     volumes:
       - ptz-state:/app/state
+  tests:
+    build:
+      context: ..
+      dockerfile: test/Dockerfile.tests
+    depends_on:
+      - camera
+      - ptz
+    profiles: ["test"]
   klipper:
     build:
       context: ..

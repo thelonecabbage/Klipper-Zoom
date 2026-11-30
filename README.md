@@ -28,6 +28,17 @@ The update manager configuration follows [Moonraker's `git_repo` extension forma
 
 ## Docker test stack
 
+Run the automated suite inside Docker:
+
+```sh
+docker compose -f test/docker-compose.yml --profile test run --build --rm tests
+docker compose -f test/docker-compose.yml down
+```
+
+The suite checks isolated installation and Moonraker update configuration, view bounds and persistence, a 3840×2160 MJPEG input, the rendered browser portal, and the Klipper-facing stream and snapshot after a portal preset changes the crop. The installer test captures systemd commands inside the container; it does not install a host service.
+
+For manual inspection of the generated camera:
+
 ```sh
 docker compose -f test/docker-compose.yml up --build -d camera ptz
 curl -f http://127.0.0.1:18767/health

@@ -3,6 +3,6 @@
   "port": 8767,
   "state_dir": "/app/state",
   "cameras": [
-    {"id": "test", "name": "Test camera", "source_url": "http://camera:8080/?action=stream", "output_size": [640, 360], "presets": {"Center": {"zoom": 2, "x": 0.5, "y": 0.5}}}
+    {"id": "test", "name": "Test camera", "source_url": "http://camera:8080/?action=stream", "output_size": [640, 360], "presets": {"Top left": {"zoom": 2, "x": 0.25, "y": 0.25}}}
   ]
 }

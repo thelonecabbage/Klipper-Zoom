@@ -28,7 +28,14 @@ upstream connection per configured camera.
 
 ## Validation
 
-There is no configured automated test or lint suite. For Python changes, run:
+Run the Docker test suite for changes to the installer, server, or UI:
+
+```sh
+docker compose -f test/docker-compose.yml --profile test run --build --rm tests
+docker compose -f test/docker-compose.yml down
+```
+
+For quick Python checks, run:
 
 ```sh
 python3 -m py_compile ptz_server.py
