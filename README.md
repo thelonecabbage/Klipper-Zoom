@@ -7,7 +7,7 @@ Digital pan and zoom for an MJPEG camera. One upstream connection per configured
 Requires Python 3, `python3-venv`, Git, and a systemd host with Moonraker. Clone the [public repository](https://github.com/thelonecabbage/Klipper-Zoom) to the printer host, then run:
 
 ```sh
-git clone https://github.com/thelonecabbage/Klipper-Zoom.git ~/Klipper-Zoom
+git clone git@github.com:thelonecabbage/Klipper-Zoom.git ~/Klipper-Zoom
 cd ~/Klipper-Zoom
 cp config.example.json config.local.json
 # Edit config.local.json: set source_url for each camera and choose bind/port.
