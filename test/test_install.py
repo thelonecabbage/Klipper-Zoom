@@ -53,6 +53,8 @@ else:
             unit = (root / "digital-ptz.service").read_text()
             self.assertIn(f"WorkingDirectory={checkout}", unit)
             self.assertIn(f'--config "{checkout}/config.local.json"', unit)
+            self.assertIn("CPUQuota=100%", unit)
+            self.assertIn("Nice=10", unit)
             self.assertIn("daemon-reload", (root / "systemctl.log").read_text())
             self.assertIn("enable --now digital-ptz.service", (root / "systemctl.log").read_text())
             update = (checkout / "moonraker-update.conf").read_text()

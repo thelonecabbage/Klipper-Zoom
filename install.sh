@@ -36,6 +36,8 @@ WorkingDirectory=$repo_dir
 ExecStart="$repo_dir/.venv/bin/python" "$repo_dir/ptz_server.py" --config "$config_file"
 Restart=on-failure
 RestartSec=3
+CPUQuota=100%
+Nice=10
 
 [Install]
 WantedBy=multi-user.target

@@ -60,6 +60,10 @@ to unique lowercase names.
         if not isinstance(size, list) or len(size) != 2 or any(type(n) is not int or n < 1 or n > 4096 for n in size):
             raise ValueError(f"camera {identifier} has invalid output_size")
         camera["output_size"] = tuple(size)
+        max_fps = camera.get("max_fps", 2)
+        if isinstance(max_fps, bool) or not isinstance(max_fps, (int, float)) or not math.isfinite(max_fps) or not 0.1 <= max_fps <= 30:
+            raise ValueError(f"camera {identifier} has invalid max_fps")
+        camera["max_fps"] = float(max_fps)
         camera["default_view"] = normalized_view(camera.get("default_view", DEFAULT_VIEW))
         camera["presets"] = camera.get("presets", {})
         if not isinstance(camera["presets"], dict):
@@ -155,6 +159,7 @@ class CameraState:
 Only this thread performs the expensive crop. All HTTP clients consume its
 latest result, so opening another viewer does not multiply 4K source traffic.
 """
+        next_frame_at = 0.0
         while True:
             try:
                 with urllib.request.urlopen(self.config["source_url"], timeout=10) as response:
@@ -179,6 +184,10 @@ latest result, so opening another viewer does not multiply 4K source traffic.
                         source = response.read(length)
                         if len(source) != length:
                             raise ConnectionError("camera frame incomplete")
+                        # Read every MJPEG part to keep the connection synchronized,
+                        # but decode only frames needed for the configured output rate.
+                        if time.monotonic() < next_frame_at:
+                            continue
                         with self.condition:
                             view = self.view.copy()
                         output = crop_frame(source, view, self.config["output_size"])
@@ -186,6 +195,7 @@ latest result, so opening another viewer does not multiply 4K source traffic.
                             self.frame = output
                             self.frame_id += 1
                             self.last_frame_at = time.monotonic()
+                            next_frame_at = self.last_frame_at + 1.0 / self.config["max_fps"]
                             self.last_error = ""
                             self.condition.notify_all()
             except Exception as error:

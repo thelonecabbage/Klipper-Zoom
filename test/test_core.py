@@ -49,6 +49,7 @@ class ConfigAndViewTests(unittest.TestCase):
             self.assertEqual(config["state_dir"], Path(directory) / "views")
             self.assertEqual((config["bind"], config["port"]), ("127.0.0.1", 8767))
             self.assertEqual(config["cameras"][0]["output_size"], (960, 540))
+            self.assertEqual(config["cameras"][0]["max_fps"], 2)
             self.assertEqual(config["cameras"][1]["output_size"], (320, 180))
             self.assertEqual(config["cameras"][1]["default_view"]["x"], 0.25)
             self.assertEqual(config["cameras"][1]["presets"]["Bed"]["zoom"], 3)
@@ -61,6 +62,7 @@ class ConfigAndViewTests(unittest.TestCase):
             "missing name": {"cameras": [{**CAMERAS[0], "name": " "}]},
             "bad source": {"cameras": [{**CAMERAS[0], "source_url": "file:///secret"}]},
             "bad size": {"cameras": [{**CAMERAS[0], "output_size": [0, 480]}]},
+            "bad fps": {"cameras": [{**CAMERAS[0], "max_fps": 0}]},
             "bad port": {"cameras": CAMERAS, "port": 70000},
         }
         with tempfile.TemporaryDirectory() as directory:
@@ -119,9 +121,9 @@ class CameraStateTests(unittest.TestCase):
         frame = jpeg_quadrants()
         payload = (b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: "
                    + str(len(frame)).encode() + b"\r\n\r\n" + frame + b"\r\n")
-        response = io.BytesIO(payload)
+        response = io.BytesIO(payload + payload)
         with tempfile.TemporaryDirectory() as directory:
-            config = {"source_url": "http://example.test/stream", "output_size": (160, 90),
+            config = {"source_url": "http://example.test/stream", "output_size": (160, 90), "max_fps": 0.1,
                       "default_view": normalized_view({"zoom": 2, "x": 0.25, "y": 0.25})}
             camera = CameraState(config, Path(directory) / "one.json")
             with patch("ptz_server.urllib.request.urlopen", return_value=response) as upstream, \

@@ -9,6 +9,7 @@
       "name": "Printer camera",
       "source_url": "http://127.0.0.1:8080/?action=stream",
       "output_size": [960, 540],
+      "max_fps": 2,
       "default_view": {"zoom": 1, "x": 0.5, "y": 0.5},
       "presets": {
         "Full view": {"zoom": 1, "x": 0.5, "y": 0.5}
