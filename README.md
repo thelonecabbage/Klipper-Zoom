@@ -37,6 +37,13 @@ docker compose -f test/docker-compose.yml down
 
 The suite checks isolated installation and Moonraker update configuration, view bounds and persistence, a 3840×2160 MJPEG input, the rendered browser portal, and the Klipper-facing stream and snapshot after a portal preset changes the crop. The installer test captures systemd commands inside the container; it does not install a host service.
 
+Run only the isolated `ptz_server.py` unit tests with:
+
+```sh
+docker compose -f test/docker-compose.yml --profile test run --build --rm tests python -m unittest discover -s test -p test_core.py -v
+docker compose -f test/docker-compose.yml down
+```
+
 For manual inspection of the generated camera:
 
 ```sh

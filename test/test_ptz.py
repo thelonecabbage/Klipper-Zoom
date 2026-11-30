@@ -66,8 +66,8 @@ class PTZTests(unittest.TestCase):
 
     def setUp(self):
         post_view(FULL)
-        start = get_json("/health")["frame_id"]
-        wait_for(lambda: get_json("/health")["frame_id"] > start)
+        # A frame already being cropped may still use the previous view.
+        wait_for(lambda: self.snapshot().getpixel((560, 80))[1] > 150)
 
     def test_high_resolution_source_and_output(self):
         source = first_mjpeg_frame(CAMERA + "/?action=stream")
