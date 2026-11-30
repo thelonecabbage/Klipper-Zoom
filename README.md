@@ -4,10 +4,11 @@ Digital pan and zoom for an MJPEG camera. One upstream connection per configured
 
 ## Install on a Klipper host
 
-Requires Python 3, `python3-venv`, Git, and a systemd host with Moonraker. Clone this repository to the printer host, then run:
+Requires Python 3, `python3-venv`, Git, and a systemd host with Moonraker. Clone the [public repository](https://github.com/thelonecabbage/Klipper-Zoom) to the printer host, then run:
 
 ```sh
-cd ~/zerog-cam3-ptz
+git clone https://github.com/thelonecabbage/Klipper-Zoom.git ~/Klipper-Zoom
+cd ~/Klipper-Zoom
 cp config.example.json config.local.json
 # Edit config.local.json: set source_url for each camera and choose bind/port.
 ./install.sh
@@ -21,7 +22,7 @@ Open the configured address and port (default `127.0.0.1:8767`; change `bind` to
 
 ## Moonraker updates
 
-When the checkout has a Git `origin`, `./install.sh` writes `moonraker-update.conf` with the checkout path, origin URL, virtualenv, requirements, and `digital-ptz` managed service. Copy that file to the Moonraker printer config directory and add `[include moonraker-update.conf]` to `moonraker.conf`, then restart Moonraker. Ensure Moonraker is allowed to manage `digital-ptz` in its service permissions. The extension should then appear in the regular Mainsail update manager. This requires a published Git remote with a `main` branch; this local directory has no Git origin yet.
+When the checkout has a Git `origin`, `./install.sh` writes `moonraker-update.conf` with the checkout path, origin URL, virtualenv, requirements, and `digital-ptz` managed service. Copy that file to the Moonraker printer config directory and add `[include moonraker-update.conf]` to `moonraker.conf`, then restart Moonraker. Ensure Moonraker is allowed to manage `digital-ptz` in its service permissions. The extension should then appear in the regular Mainsail update manager. The public repository has a `main` branch and an `origin` suitable for this configuration.
 
 The update manager configuration follows [Moonraker's `git_repo` extension format](https://moonraker.readthedocs.io/en/stable/configuration/#extension-configuration). The `virtualenv` and `requirements` entries let Moonraker update Python dependencies; `managed_services` restarts the PTZ service after code updates. Settings live in ignored `config.local.json` or an external config file, so updates do not overwrite them.
 
